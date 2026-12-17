@@ -1,802 +1,1542 @@
-# 🎛️ **L’Instrumentation : Des Capteurs pour ta Maison Numérique !**
+# Flask Observability avec Docker, Kubernetes, OpenTelemetry et Jaeger
 
-## 📌 **C’est quoi l’instrumentation ?**
+![Docker](https://img.shields.io/badge/Docker-Containerization-2496ED?logo=docker&logoColor=white)
+![Kubernetes](https://img.shields.io/badge/Kubernetes-Orchestration-326CE5?logo=kubernetes&logoColor=white)
+![Minikube](https://img.shields.io/badge/Minikube-Local%20Cluster-3970E4?logo=kubernetes&logoColor=white)
+![Python](https://img.shields.io/badge/Python-3.10-3776AB?logo=python&logoColor=white)
+![OpenTelemetry](https://img.shields.io/badge/OpenTelemetry-Tracing-000000?logo=opentelemetry&logoColor=white)
+![Jaeger](https://img.shields.io/badge/Jaeger-Distributed%20Tracing-60D0E4?logo=jaeger&logoColor=black)
 
-**Ce qu’on fait :** L’instrumentation, c’est comme installer des **capteurs dans une maison** pour savoir ce qui s’y passe. Par exemple, un détecteur de fumée te dit s’il y a un feu, ou un compteur d’eau mesure combien tu en utilises. En informatique, on ajoute des **outils** ou du **code** dans une application (comme un site web ou un jeu) pour **surveiller ce qu’elle fait**.
+## 1. Présentation du projet
 
-**Rôle :** Ces capteurs collectent trois types d’informations :
-- **Métriques** : Des nombres, comme le nombre de personnes qui visitent ton site.
-- **Journaux (logs)** : Des messages qui racontent ce qui se passe (ex. : “Quelqu’un a cliqué ici !”).
-- **Traces** : Un suivi des actions, comme une carte qui montre le chemin d’une requête dans ton application.
+Ce projet consiste à construire et déployer une application web Flask dans un cluster Kubernetes local avec Minikube, puis à mettre en place un système d'observabilité permettant de suivre les requêtes HTTP grâce à OpenTelemetry et Jaeger.
 
-**But :** Savoir si ton application fonctionne bien ou s’il y a un problème à réparer.
+L'objectif est de comprendre comment une application conteneurisée peut produire des traces distribuées, les exporter vers un collecteur et les visualiser dans une interface graphique.
 
-**Pourquoi on le fait :** Sans capteurs, c’est comme conduire une voiture sans tableau de bord : tu ne sais pas si tu vas trop vite ou si le moteur chauffe ! L’instrumentation te donne des **yeux magiques** pour voir à l’intérieur de ton programme.
+Le projet utilise également Prometheus Client pour exposer des métriques applicatives.
 
-📌 **À retenir :**
-- **3 types de données** : Métriques (nombres), logs (messages), traces (suivi).
-- **Exemple** : Si ton jeu ralentit, l’instrumentation te dira si c’est à cause d’un bug ou d’un ordinateur surchargé.
+### Objectifs pédagogiques
 
----
+À la fin du projet, nous devons être capables de :
 
-## 🎯 **Pourquoi on instrumente ?**
-
-**Ce qu’on fait :** On utilise l’instrumentation pour **comprendre et protéger** nos applications, comme si on mettait des alarmes dans une maison.
-
-**Rôle :** L’instrumentation te donne **3 superpouvoirs** :
-1. **Voir ce qui se passe 👀** : Comme une caméra qui surveille ton application pour vérifier qu’elle fonctionne.
-2. **Mesurer des choses 📏** : Compter des trucs, comme le nombre de clics ou la mémoire utilisée par ton programme.
-3. **Réparer vite 🛠** : Trouver pourquoi quelque chose ne marche pas et le corriger rapidement.
-
-**But :** Garder ton application rapide, fiable, et agréable pour tout le monde.
-
-**Pourquoi on le fait :** Imagine que ton site est une fête. Sans capteurs, tu ne sais pas combien d’amis sont venus, s’ils s’amusent, ou si la musique s’est arrêtée. L’instrumentation te donne toutes ces infos pour que la fête soit parfaite !
-
-📌 **À retenir :**
-- **3 superpouvoirs** : Voir, Mesurer, Réparer.
-- **Exemple** : Si ton site est lent, l’instrumentation te dira si c’est à cause de trop de visiteurs ou d’un bug dans le code.
+- Développer une application web avec Flask.
+- Exposer des métriques avec Prometheus Client.
+- Instrumenter une application Python avec OpenTelemetry.
+- Comprendre le fonctionnement du protocole OTLP.
+- Construire une image Docker.
+- Charger une image Docker dans Minikube.
+- Déployer une application avec Kubernetes.
+- Exposer une application à travers un Service Kubernetes.
+- Déployer Jaeger pour collecter et visualiser les traces.
+- Générer des requêtes HTTP et analyser leurs traces.
 
 ---
 
-## ⚙️ **Comment on fait pour instrumenter ?**
+## 2. Architecture globale
 
-**Ce qu’on fait :** On installe des **capteurs numériques** dans notre application pour collecter des informations.
+L'architecture repose sur deux composants principaux :
 
-**Rôle :** Il y a **2 façons** d’ajouter ces capteurs :
-1. **Dans le code** : On ajoute des instructions spéciales dans notre programme pour compter ou mesurer des choses.
-2. **Avec des outils** : On utilise des logiciels comme **Prometheus**, qui surveillent automatiquement.
+- **Flask** : l'application qui reçoit les requêtes HTTP et génère les traces.
+- **Jaeger** : le système de collecte, de stockage et de visualisation des traces.
 
-**But :** Rendre la surveillance facile et automatique, pour ne pas avoir à vérifier chaque détail à la main.
+OpenTelemetry assure l'instrumentation et l'export des traces entre les deux composants.
 
-**Pourquoi on le fait :** C’est comme installer un thermostat : une fois mis en place, il mesure la température tout seul et t’alerte si besoin.
+### Schéma de fonctionnement
 
-### Exemple simple (en Python) :
+```text
+                 UTILISATEUR
+                      |
+                      |
+                 Requête HTTP
+                      |
+                      v
+             +------------------+
+             |  Flask Service   |
+             |   Kubernetes     |
+             +------------------+
+                      |
+                      v
+             +------------------+
+             |   Flask Pod      |
+             |                  |
+             |   app.py         |
+             |                  |
+             | OpenTelemetry    |
+             | Instrumentation  |
+             +------------------+
+                      |
+                      |
+                OTLP / HTTP
+                  Port 4318
+                      |
+                      v
+             +------------------+
+             | Jaeger Collector |
+             |   Kubernetes     |
+             +------------------+
+                      |
+                      v
+             +------------------+
+             |  Jaeger Storage  |
+             |  In-memory       |
+             +------------------+
+                      |
+                      v
+             +------------------+
+             |  Jaeger Query    |
+             |   Port 16686     |
+             +------------------+
+                      |
+                      v
+              Interface Web
+              http://localhost
+```
+
+**Remarque :** dans notre configuration, Jaeger utilise le mode All-in-One. Le collector, le stockage en mémoire et l'interface de consultation sont réunis dans un seul conteneur.
+
+---
+
+## 3. Technologies utilisées
+
+| Technologie | Rôle dans le projet |
+|---|---|
+| Python 3.10 | Langage de programmation |
+| Flask | Framework web |
+| Docker | Conteneurisation de l'application |
+| Kubernetes | Orchestration des conteneurs |
+| Minikube | Cluster Kubernetes local |
+| OpenTelemetry | Instrumentation et export des traces |
+| OTLP | Protocole de transmission des données de télémétrie |
+| Jaeger | Collecte et visualisation des traces |
+| Prometheus Client | Exposition des métriques applicatives |
+| WSL Ubuntu | Environnement de travail Linux |
+
+---
+
+## 4. Structure du projet
+
+Voici l'organisation recommandée du projet :
+
+```text
+Opentelemetry-k8s/
+│
+├── app.py
+│
+├── requirements.txt
+│
+├── Dockerfile
+│
+├── .dockerignore
+│
+├── k8s/
+│   │
+│   ├── jaeger-all-in-one.yaml
+│   │
+│   └── flask-deployment.yaml
+│
+└── README.md
+```
+
+### Explication des fichiers
+
+| Fichier | Description |
+|---|---|
+| `app.py` | Code source de l'application Flask |
+| `requirements.txt` | Dépendances Python |
+| `Dockerfile` | Instructions de construction de l'image Docker |
+| `.dockerignore` | Fichiers exclus de la construction Docker |
+| `jaeger-all-in-one.yaml` | Déploiement et Services Kubernetes de Jaeger |
+| `flask-deployment.yaml` | Déploiement et Service Kubernetes de Flask |
+| `README.md` | Documentation du projet |
+
+---
+
+# PARTIE I — Préparation de l'application Flask
+
+## 5. Création de l'application Flask
+
+Le fichier `app.py` contient notre application web.
+
+Il possède trois routes principales :
+
+- `/` : page d'accueil et génération de traces.
+- `/metrics` : exposition des métriques applicatives.
+- `/crash` : route de test qui arrête volontairement le processus Flask.
+
+### Code de l'application
+
 ```python
-from prometheus_client import Counter
+from flask import Flask
+from prometheus_client import Counter, Gauge, Histogram, generate_latest
+import time
+import random
+import os
 
-# On crée un capteur qui compte les visites
-visites = Counter('visites_total', 'Nombre total de visites')
+# OpenTelemetry
+from opentelemetry import trace
+from opentelemetry.sdk.resources import Resource
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from opentelemetry.instrumentation.flask import FlaskInstrumentor
+from opentelemetry.instrumentation.requests import RequestsInstrumentor
 
-# À chaque visite, on ajoute 1
-visites.inc()
+# Configuration OpenTelemetry
+SERVICE_NAME = os.getenv("OTEL_SERVICE_NAME", "super-app")
+
+OTLP_TRACES_ENDPOINT = os.getenv(
+    "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+    "http://jaeger-collector.observability.svc.cluster.local:4318/v1/traces"
+)
+
+resource = Resource.create({
+    "service.name": SERVICE_NAME
+})
+
+provider = TracerProvider(resource=resource)
+
+trace.set_tracer_provider(provider)
+
+otlp_exporter = OTLPSpanExporter(
+    endpoint=OTLP_TRACES_ENDPOINT,
+    timeout=5
+)
+
+provider.add_span_processor(
+    BatchSpanProcessor(otlp_exporter)
+)
+
+# Initialisation Flask
+app = Flask(__name__)
+
+# Instrumentation automatique
+FlaskInstrumentor().instrument_app(app)
+RequestsInstrumentor().instrument()
+
+# Métriques Prometheus
+VISITES = Counter(
+    'visites_total',
+    'Nombre total de visites'
+)
+
+UTILISATEURS = Gauge(
+    'utilisateurs_actifs',
+    'Nombre d’utilisateurs actifs'
+)
+
+TEMPS = Histogram(
+    'temps_requete',
+    'Temps des requêtes'
+)
+
+@app.route("/")
+def accueil():
+
+    VISITES.inc()
+
+    UTILISATEURS.set(random.randint(10, 100))
+
+    with TEMPS.time():
+        time.sleep(random.uniform(0.1, 0.5))
+
+    tracer = trace.get_tracer(__name__)
+
+    with tracer.start_as_current_span("business.compute"):
+        time.sleep(random.uniform(0.05, 0.15))
+
+    return "Bienvenue dans ma super app !"
+
+
+@app.route("/metrics")
+def metrics():
+
+    return generate_latest(), 200, {
+        'Content-Type': 'text/plain'
+    }
+
+
+@app.route("/crash")
+def crash():
+
+    os._exit(1)
+
+
+if __name__ == "__main__":
+
+    app.run(
+        host="0.0.0.0",
+        port=5000
+    )
 ```
 
-**Explication :**
-- **Ce qu’on fait** : On crée un “compteur” appelé `visites_total`.
-- **Rôle** : Il compte combien de fois quelqu’un visite une page.
-- **But** : Savoir si ton site est populaire.
-- **Pourquoi** : Plus tu as de visites, plus tu peux améliorer ton site !
+### Explication des notions importantes
 
-📌 **À retenir :**
-- **2 façons** : Écrire du code ou utiliser des outils comme **Prometheus**.
-- **Prometheus** : Un super outil qui récupère les données via un endroit spécial appelé `/metrics`.
+#### 5.1. Qu'est-ce qu'une trace ?
 
----
+Une trace représente le parcours d'une requête à travers une application.
 
-## 🧰 **Les outils pour installer des capteurs**
+Elle permet de comprendre quelles opérations ont été réalisées pendant le traitement d'une requête.
 
-**Ce qu’on fait :** On utilise des **boîtes à outils** (appelées bibliothèques) pour ajouter des capteurs dans nos programmes.
+Par exemple, lorsqu'un utilisateur visite la page d'accueil :
 
-**Rôle :** Chaque langage de programmation (comme Python ou JavaScript) a sa propre boîte à outils pour créer des métriques.
+```text
+Requête HTTP GET /
+       |
+       v
+Flask Request
+       |
+       v
+business.compute
+       |
+       v
+Réponse HTTP 200
+```
 
-**But :** Faciliter l’ajout de capteurs sans tout programmer de zéro.
+Une trace peut contenir plusieurs opérations appelées **spans**.
 
-**Pourquoi on le fait :** C’est comme utiliser un kit LEGO au lieu de sculpter chaque pièce à la main.
+#### 5.2. Qu'est-ce qu'un span ?
 
-Voici quelques boîtes à outils populaires :
+Un span représente une opération individuelle réalisée pendant le traitement d'une requête.
 
-| Langage       | Boîte à outils                  | Rôle                                |
-|---------------|--------------------------------|-------------------------------------|
-| **Python**    | `prometheus_client`            | Compte les visites, mesure le temps |
-| **JavaScript**| `prom-client`                  | Pour les sites web dynamiques       |
-| **Java**      | `simpleclient`                 | Pour les grandes applications      |
-| **Go**        | `prometheus/client_golang`     | Pour les programmes rapides        |
-| **Ruby**      | `prometheus/client_ruby`       | Pour les sites Ruby comme Rails    |
+Chaque span possède notamment :
 
-📌 **À retenir :**
-- **5 langages** : Python, JavaScript, Java, Go, Ruby.
-- Chaque boîte à outils aide à ajouter des **capteurs** facilement.
+- Un nom.
+- Un identifiant unique.
+- Un identifiant de trace.
+- Une heure de début.
+- Une durée.
+- Un statut.
+- Des attributs.
 
----
+Dans notre application, nous créons manuellement un span :
 
-## 🧩 **Instrumentation avec des frameworks**
+```python
+tracer = trace.get_tracer(__name__)
 
-**Ce qu’on fait :** Certains outils pour créer des sites web (appelés frameworks) ont des **modules spéciaux** qui ajoutent des capteurs automatiquement.
+with tracer.start_as_current_span("business.compute"):
+    time.sleep(random.uniform(0.05, 0.15))
+```
 
-**Rôle :** Ces modules surveillent des choses comme le temps que met une page à charger ou le nombre d’erreurs.
+Le nom de ce span est `business.compute`.
 
-**But :** Gagner du temps en utilisant des outils prêts à l’emploi.
+OpenTelemetry crée également automatiquement des spans pour les requêtes Flask grâce à `FlaskInstrumentor`.
 
-**Pourquoi on le fait :** C’est comme acheter une voiture avec un tableau de bord déjà installé, plutôt que de le construire toi-même.
+#### 5.3. Qu'est-ce que l'instrumentation ?
 
-Exemples de frameworks et leurs modules :
+L'instrumentation consiste à ajouter des mécanismes permettant de collecter des informations sur le fonctionnement d'une application.
 
-| Framework            | Module                           | Ce qu’il mesure                     |
-|----------------------|----------------------------------|-------------------------------------|
-| **Flask (Python)**   | `prometheus_flask_exporter`      | Temps de chargement, erreurs        |
-| **Express (Node.js)**| `express-prometheus-middleware`  | Nombre de clics, temps de réponse   |
-| **Spring Boot (Java)**| `Micrometer`                    | Mémoire, processeur                |
-| **FastAPI (Python)** | `prometheus-fastapi-instrumentator`| Temps de réponse, erreurs         |
+Il existe deux approches :
 
-📌 **À retenir :**
-- **4 frameworks** : Flask, Express, Spring Boot, FastAPI.
-- Ces modules font le travail **automatiquement** en quelques lignes.
+**Instrumentation automatique :**
 
----
+```python
+FlaskInstrumentor().instrument_app(app)
+RequestsInstrumentor().instrument()
+```
 
-## 📈 **Prometheus : Le super-héros des capteurs**
+Elle permet de générer des traces pour certaines opérations sans écrire manuellement un span pour chaque requête.
 
-**Ce qu’on fait :** On utilise **Prometheus**, un outil qui **récupère et stocke** toutes les informations de nos capteurs.
+**Instrumentation manuelle :**
 
-**Rôle :** Prometheus va chercher les données dans un endroit spécial de ton application (appelé `/metrics`) et les garde pour qu’on puisse les analyser plus tard.
+```python
+with tracer.start_as_current_span("business.compute"):
+    # Opération à surveiller
+    pass
+```
 
-**But :** Avoir toutes les informations en un seul endroit, comme un carnet de notes magique.
+Elle permet de surveiller précisément une opération métier.
 
-**Pourquoi on le fait :** Sans Prometheus, ce serait comme avoir plein de capteurs dans ta maison, mais sans écran pour voir ce qu’ils disent.
+#### 5.4. Qu'est-ce que OTLP ?
 
-### 🧲 Comment Prometheus fonctionne ?
-- **Ce qu’on fait** : On dit à Prometheus d’aller vérifier l’endpoint `/metrics` de notre application.
-- **Rôle** : Il utilise des **exporters**, des petits programmes qui traduisent les données en métriques.
-- **But** : Collecter des infos sur ton ordinateur, ton site, ou ta base de données.
-- **Pourquoi** : Pour surveiller tout, du serveur au jeu vidéo.
+OTLP signifie **OpenTelemetry Protocol**.
 
-Exemples d’exporters :
+C'est le protocole utilisé pour transmettre les données de télémétrie, notamment :
 
-| Exporter             | Ce qu’il fait                              |
-|----------------------|--------------------------------------------|
-| **Node Exporter**    | Mesure le CPU, la mémoire, le disque       |
-| **MySQL Exporter**   | Surveille une base de données MySQL        |
-| **PostgreSQL Exporter**| Surveille une base de données PostgreSQL |
+- Les traces.
+- Les métriques.
+- Les logs.
 
-📌 **À retenir :**
-- **3 exporters** : Node, MySQL, PostgreSQL.
-- **1 endroit clé** : `/metrics` pour donner les données à Prometheus.
+Dans notre projet, nous utilisons OTLP sur HTTP.
 
----
+L'adresse de notre collector est :
 
-## 📏 **Les 4 types de capteurs dans Prometheus**
+```text
+http://jaeger-collector.observability.svc.cluster.local:4318/v1/traces
+```
 
-**Ce qu’on fait :** Prometheus utilise **4 types de capteurs** pour surveiller différentes choses dans ton application.
-
-**Rôle :** Chaque capteur a un travail spécifique, comme compter ou mesurer.
-
-**But :** Avoir des informations précises pour mieux comprendre ton application.
-
-**Pourquoi on le fait :** C’est comme avoir différents outils dans une boîte : un marteau pour enfoncer des clous, une règle pour mesurer, etc.
-
-Voici les 4 types :
-
-| Type         | Ce qu’il fait                                      | Exemple                            |
-|--------------|--------------------------------------------------|------------------------------------|
-| **Counter**  | Compte des choses qui **augmentent**             | Nombre de clics sur un bouton     |
-| **Gauge**    | Mesure une valeur qui **change** (monte/descend) | Mémoire utilisée (ex. : 3 Go)     |
-| **Histogram**| Regarde la répartition des durées                | Temps pour charger une page       |
-| **Summary**  | Comme Histogram, mais avec des stats avancées    | Temps moyen d’une action          |
-
-📌 **À retenir :**
-- **4 types** : Counter, Gauge, Histogram, Summary.
-- **Exemple** : Un Counter pour compter les clics, une Gauge pour la mémoire.
+Le port `4318` correspond au récepteur OTLP HTTP.
 
 ---
 
-## 🎯 **Les objectifs d’un projet d’instrumentation**
+## 6. Installation des dépendances Python
 
-**Ce qu’on fait :** On met en place un projet pour surveiller notre application avec des outils comme Prometheus.
+Créer le fichier `requirements.txt` :
 
-**Rôle :** On veut atteindre **4 objectifs** pour que tout fonctionne bien.
+```text
+Flask==3.1.0
+prometheus-client==0.21.1
+requests==2.32.3
+opentelemetry-api==1.29.0
+opentelemetry-sdk==1.29.0
+opentelemetry-exporter-otlp-proto-http==1.29.0
+opentelemetry-instrumentation-flask==0.50b0
+opentelemetry-instrumentation-requests==0.50b0
+```
 
-**But :** Faire une application qui marche super bien et qui est facile à réparer.
+Installer les dépendances :
 
-**Pourquoi on le fait :** C’est comme construire une maison avec des alarmes, des caméras et un tableau de bord pour tout contrôler.
+```bash
+pip install -r requirements.txt
+```
 
-Les 4 objectifs :
-1. **Capteurs personnalisés** : Ajouter des compteurs pour des choses précises, comme le nombre de clics.
-2. **Alertes email** : Recevoir un message si quelque chose va mal (ex. : l’app plante).
-3. **Journaux (logs)** : Garder une trace de tout ce qui se passe avec des outils comme **EFK** (Elasticsearch, FluentBit, Kibana).
-4. **Suivi des actions** : Voir le chemin d’une requête dans l’app avec **Jaeger**.
+Tester l'application :
 
-📌 **À retenir :**
-- **4 objectifs** : Capteurs, Alertes, Logs, Suivi.
-- **Outils** : Prometheus (capteurs), Alertmanager (alertes), EFK (logs), Jaeger (suivi).
+```bash
+python app.py
+```
 
----
+Ouvrir :
 
-## 🏗️ **Comment tout s’organise ? (Architecture)**
+```text
+http://127.0.0.1:5000
+```
 
-**Ce qu’on fait :** On construit un système où tous les outils travaillent ensemble, comme une équipe de super-héros.
+Vérifier les métriques :
 
-**Rôle :** Chaque outil a un rôle précis pour surveiller l’application.
+```text
+http://127.0.0.1:5000/metrics
+```
 
-**But :** Faire en sorte que tout soit clair et facile à surveiller.
-
-**Pourquoi on le fait :** C’est comme organiser une fête : chaque personne (outil) a un travail (servir à manger, jouer de la musique) pour que tout se passe bien.
-
-Voici l’**architecture type** :
-
-![Architecture d’un projet instrumenté](images/architecture.gif)
-
-**Explication de l’image :**
-- **Application** : Ton site ou jeu, qui envoie des données via `/metrics`.
-- **Prometheus** : Récupère les données et les stocke.
-- **Alertmanager** : Envoie des alertes si quelque chose ne va pas.
-- **Grafana** : Affiche des graphiques pour voir les données facilement.
-- **EFK** : Collecte les messages (logs) pour savoir ce qui se passe.
-- **Jaeger** : Suit les requêtes pour voir où elles vont.
-
-**Rôle de chaque partie :**
-1. **Application** : Envoie les données (comme un thermomètre qui donne la température).
-2. **Prometheus** : Rassemble toutes les données (comme un carnet de notes).
-3. **Alertmanager** : Crie “Alerte !” si quelque chose cloche (comme une alarme).
-4. **Grafana** : Montre des graphiques colorés (comme un tableau de bord).
-5. **EFK** : Garde un journal des événements (comme un livre d’histoires).
-6. **Jaeger** : Trace le chemin des requêtes (comme une carte au trésor).
-
-**But :** Connecter tous ces outils pour avoir une vue complète de ton application.
-
-**Pourquoi :** Sans cette organisation, ce serait le chaos, comme une maison sans plan !
-
-📌 **À retenir :**
-- **6 outils** : Application, Prometheus, Alertmanager, Grafana, EFK, Jaeger.
-- **1 flux** : L’application envoie des données à Prometheus, qui les partage avec les autres.
+À ce stade, l'application doit fonctionner localement.
 
 ---
 
-## 🛠 **Tutoriel : Créer une petite application avec des capteurs**
+# PARTIE II — Conteneurisation avec Docker
 
-**Ce qu’on fait :** On va construire une **application simple** avec **Flask** (un outil Python) et ajouter des capteurs avec **Prometheus**. On la mettra sur **Kubernetes** (comme une grande boîte pour ranger des apps) avec **Minikube** (une version mini pour tester).
+## 7. Comprendre Docker
 
-**Rôle :** Ce tutoriel te montre comment tout connecter, étape par étape.
+Docker permet de construire une image contenant une application et son environnement d'exécution.
 
-**But :** Avoir une application surveillée avec des alertes et des graphiques.
+Une image Docker est un modèle utilisé pour créer des conteneurs.
 
-**Pourquoi on le fait :** C’est comme construire une petite maison avec des capteurs pour apprendre comment tout fonctionne !
+Dans notre projet :
 
-### 📌 **Avant de commencer (Prérequis)**
+- Le code Flask est placé dans une image.
+- Les dépendances Python sont installées dans cette image.
+- Kubernetes utilise ensuite cette image pour lancer un Pod.
 
-**Ce qu’on fait :** On vérifie qu’on a tout ce qu’il faut pour commencer.
+### 7.1. Création du Dockerfile
 
-**Rôle :** S’assurer que notre environnement est prêt, comme vérifier qu’on a tous les ingrédients avant de cuisiner.
+Créer un fichier `Dockerfile` :
 
-**But :** Éviter les problèmes pendant le projet.
+```dockerfile
+FROM python:3.10-slim
 
-**Pourquoi :** Sans ces outils, c’est comme essayer de construire une maison sans marteau !
+WORKDIR /app
 
-**4 choses à avoir :**
-1. **Compte AWS** : Une machine virtuelle (EC2) avec Ubuntu 22.04.
-2. **Terminal SSH** : Pour parler à la machine (comme un téléphone pour appeler ton ordinateur).
-3. **Docker et Minikube** : Pour créer et tester l’application.
-4. **kubectl** : Un outil pour donner des ordres à Kubernetes.
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
 
-📌 **À retenir :**
-- **4 outils** : AWS, SSH, Docker/Minikube, kubectl.
+COPY requirements.txt /tmp/requirements.txt
 
----
+RUN pip install --no-cache-dir -r /tmp/requirements.txt
 
-### Étape 1 : Créer une application Flask avec des capteurs
+RUN adduser --disabled-password --gecos "" appuser
 
-**Ce qu’on fait :** On crée une petite application web avec Flask qui affiche un message et compte des choses, comme les visites.
+USER appuser
 
-**Rôle :** L’application est le cœur de notre projet, et les capteurs nous disent ce qu’elle fait.
+COPY --chown=appuser:appuser . .
 
-**But :** Avoir une application qui fonctionne et qui envoie des données à Prometheus.
+ENV OTEL_SERVICE_NAME=flask-demo \
+    OTEL_TRACES_EXPORTER=otlp \
+    OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf \
+    OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://jaeger-collector.observability.svc.cluster.local:4318/v1/traces \
+    OTEL_TRACES_SAMPLER=always_on
 
-**Pourquoi :** C’est comme construire une maison et mettre des capteurs pour savoir combien de gens entrent.
+EXPOSE 5000
 
-1. **Crée un dossier** :
-   ```bash
-   mkdir ma-super-app
-   cd ma-super-app
-   ```
+CMD ["python", "app.py"]
+```
 
-2. **Crée le fichier `app.py`** :
-   ```python
-   from flask import Flask
-   from prometheus_client import Counter, Gauge, Histogram, generate_latest
-   import time, random, os
+### 7.2. Explication des instructions Docker
 
-   app = Flask(__name__)
+| Instruction | Explication |
+|---|---|
+| `FROM` | Définit l'image de base |
+| `WORKDIR` | Définit le répertoire de travail |
+| `ENV` | Définit des variables d'environnement |
+| `COPY` | Copie des fichiers dans l'image |
+| `RUN` | Exécute une commande pendant la construction |
+| `USER` | Définit l'utilisateur d'exécution |
+| `EXPOSE` | Documente le port utilisé par l'application |
+| `CMD` | Définit la commande de démarrage par défaut |
 
-   # Capteur pour compter les visites
-   VISITES = Counter('visites_total', 'Nombre total de visites')
-   # Capteur pour mesurer les utilisateurs
-   UTILISATEURS = Gauge('utilisateurs_actifs', 'Nombre d’utilisateurs actifs')
-   # Capteur pour mesurer le temps
-   TEMPS = Histogram('temps_requete', 'Temps des requêtes')
+**Pourquoi utiliser un utilisateur non privilégié ?**
 
-   @app.route("/")
-   def accueil():
-       VISITES.inc()  # Compte +1 visite
-       UTILISATEURS.set(random.randint(10, 100))  # Simule des utilisateurs
-       with TEMPS.time():
-           time.sleep(random.uniform(0.1, 0.5))  # Simule un petit délai
-       return "Bienvenue dans ma super app !"
+Par défaut, certains conteneurs exécutent leurs processus avec les privilèges de l'utilisateur `root`.
 
-   @app.route("/metrics")
-   def metrics():
-       return generate_latest(), 200, {'Content-Type': 'text/plain'}
+Nous créons donc `appuser` pour limiter les privilèges du processus Flask.
 
-   @app.route("/crash")
-   def crash():
-       os._exit(1)  # Simule un problème
+### 7.3. Création du `.dockerignore`
 
-   if __name__ == "__main__":
-       app.run(host="0.0.0.0", port=5000)
-   ```
+Créer `.dockerignore` :
 
-3. **Installe les outils nécessaires** :
-   ```bash
-   pip install flask prometheus_client
-   ```
+```text
+__pycache__/
+*.pyc
+*.pyo
+.git/
+.gitignore
+.venv/
+venv/
+.env
+```
 
-**Explication :**
-- **Ce qu’on fait** : On crée une application qui affiche “Bienvenue !” et compte les visites.
-- **Rôle** : Les capteurs (`Counter`, `Gauge`, `Histogram`) surveillent les visites, les utilisateurs et le temps.
-- **But** : Avoir des données à envoyer à Prometheus.
-- **Pourquoi** : Pour tester si nos capteurs marchent bien.
-
-📌 **À retenir :**
-- **3 capteurs** : Visites, Utilisateurs, Temps.
-- **1 endroit** : `/metrics` pour donner les données à Prometheus.
-
----
-
-### Étape 2 : Mettre l’application dans une boîte (Docker)
-
-**Ce qu’on fait :** On met notre application dans une “boîte” appelée **Docker** pour qu’elle soit facile à déplacer.
-
-**Rôle :** Docker est comme une boîte magique qui contient tout ce dont l’application a besoin pour fonctionner.
-
-**But :** Faire en sorte que l’application marche partout, pas seulement sur ton ordinateur.
-
-**Pourquoi :** C’est comme mettre un jouet dans une boîte pour l’envoyer à un ami : tout est bien emballé !
-
-1. **Crée un fichier `Dockerfile`** :
-   ```dockerfile
-   FROM python:3.10-slim
-   WORKDIR /app
-   COPY . .
-   RUN pip install --no-cache-dir flask prometheus_client
-   EXPOSE 5000
-   CMD ["python", "app.py"]
-   ```
-
-2. **Construis la boîte** :
-   ```bash
-   docker build -t ma-super-app:v1 .
-   ```
-
-3. **Envoie la boîte à Minikube** :
-   ```bash
-   minikube image load ma-super-app:v1
-   ```
-
-**Explication :**
-- **Ce qu’on fait** : On crée une “boîte” avec tout ce qu’il faut pour l’application.
-- **Rôle** : Le `Dockerfile` dit à Docker comment construire la boîte.
-- **But** : Préparer l’application pour Kubernetes.
-- **Pourquoi** : Pour que l’application soit prête à être utilisée dans un grand système.
-
-📌 **À retenir :**
-- **3 étapes** : Créer le `Dockerfile`, construire la boîte, l’envoyer à Minikube.
-- **Port 5000** : C’est l’adresse où l’application “habite”.
-
----
-
-### Étape 3 : Lancer l’application sur Kubernetes
-
-**Ce qu’on fait :** On met notre application dans **Kubernetes**, qui est comme un grand garage pour gérer plein de boîtes Docker.
-
-**Rôle :** Kubernetes s’assure que l’application fonctionne bien et est accessible.
-
-**But :** Faire tourner l’application dans un environnement professionnel.
-
-**Pourquoi :** C’est comme ranger ta boîte dans un garage sécurisé où tout est surveillé.
-
-1. **Crée `deployment.yaml`** :
-   ```yaml
-   apiVersion: apps/v1
-   kind: Deployment
-   metadata:
-     name: ma-super-app
-   spec:
-     replicas: 1
-     selector:
-       matchLabels:
-         app: super-app
-     template:
-       metadata:
-         labels:
-           app: super-app
-       spec:
-         containers:
-           - name: super-app
-             image: ma-super-app:v1
-             imagePullPolicy: Never
-             ports:
-               - containerPort: 5000
-   ```
-
-2. **Crée `service.yaml`** :
-   ```yaml
-   apiVersion: v1
-   kind: Service
-   metadata:
-     name: super-app
-     labels:
-       app: super-app
-   spec:
-     selector:
-       app: super-app
-     ports:
-       - name: metrics
-         port: 80
-         targetPort: 5000
-     type: ClusterIP
-   ```
-
-3. **Lance tout** :
-   ```bash
-   kubectl apply -f deployment.yaml
-   kubectl apply -f service.yaml
-   ```
-
-**Explanation :**
-- **Ce qu’on fait** : On dit à Kubernetes de lancer notre application et de la rendre accessible.
-- **Rôle** : Le `deployment.yaml` lance l’application, le `service.yaml` lui donne une adresse.
-- **But** : Permettre à Prometheus de trouver l’application.
-- **Pourquoi** : Pour que tout soit bien organisé dans notre “garage”.
-
-📌 **À retenir :**
-- **2 fichiers** : `deployment.yaml` (lance l’app), `service.yaml` (donne une adresse).
-- **1 boîte** : Une seule instance de l’app pour tester.
-
----
-
-### Étape 4 : Connecter Prometheus
-
-**Ce qu’on fait :** On dit à **Prometheus** de vérifier notre application pour récupérer les données des capteurs.
-
-**Rôle :** Prometheus va chercher les métriques à l’adresse `/metrics` toutes les 15 secondes.
-
-**But :** Collecter les données pour les analyser plus tard.
-
-**Pourquoi :** C’est comme installer un écran qui montre ce que font tes capteurs.
-
-**Prérequis :** Avoir installé `kube-prometheus-stack` (voir la doc officielle si ce n’est pas fait).
-
-1. **Crée `super-app-monitor.yaml`** :
-   ```yaml
-   apiVersion: monitoring.coreos.com/v1
-   kind: ServiceMonitor
-   metadata:
-     name: super-app-monitor
-     labels:
-       release: prometheus
-   spec:
-     selector:
-       matchLabels:
-         app: super-app
-     endpoints:
-       - port: metrics
-         path: /metrics
-         interval: 15s
-   ```
-
-2. **Lance le fichier** :
-   ```bash
-   kubectl apply -f super-app-monitor.yaml
-   ```
-
-**Explication :**
-- **Ce qu’on fait** : On dit à Prometheus où trouver les métriques.
-- **Rôle** : Le `ServiceMonitor` connecte Prometheus à l’application.
-- **But** : Récupérer les données automatiquement.
-- **Pourquoi** : Pour surveiller sans effort.
-
-📌 **À retenir :**
-- **1 fichier** : `ServiceMonitor` pour dire à Prometheus quoi faire.
-- **15 secondes** : Prometheus vérifie toutes les 15 secondes.
-
----
-
-### Étape 5 : Configurer des alertes avec Alertmanager
-
-**Ce qu’on fait :** On configure **Alertmanager** pour qu’il envoie un email si l’application a un problème, comme un crash. On utilise une commande spéciale pour créer un **Secret** sécurisé contenant la configuration d’Alertmanager.
-
-**Rôle :** Alertmanager agit comme une alarme qui envoie un message (par email) quand quelque chose ne va pas. Le Secret protège des informations sensibles, comme la configuration d’envoi d’emails.
-
-**But :** Être averti rapidement si l’application plante, tout en gardant les informations secrètes en sécurité.
-
-**Pourquoi :** C’est comme installer une alarme dans ta maison qui t’envoie un SMS si une fenêtre se casse, mais en gardant le code de l’alarme dans un coffre-fort.
-
-#### 1. **Crée une règle d’alerte (`alert.rules.yaml`)**
-**Ce qu’on fait :** On écrit une règle pour dire à Prometheus de surveiller si l’application plante trop souvent.
-
-**Rôle :** Cette règle vérifie si l’application redémarre plus de 2 fois en 5 minutes.
-
-**But :** Déclencher une alerte si quelque chose va mal.
-
-**Pourquoi :** C’est comme mettre un détecteur qui sonne si ta maison a un problème plusieurs fois de suite.
+Ce fichier évite d'envoyer inutilement certains fichiers dans le contexte de construction Docker.
+
+### 7.4. Construire l'image Docker
+
+Depuis la racine du projet :
+
+```bash
+docker build -t flask-otel-app:1.0 .
+```
+
+Vérifier :
+
+```bash
+docker images | grep flask-otel-app
+```
+
+Notre image s'appelle :
+
+```text
+flask-otel-app:1.0
+```
+
+### 7.5. Charger l'image dans Minikube
+
+Minikube possède son propre environnement d'exécution de conteneurs.
+
+Une image disponible dans Docker n'est pas automatiquement disponible dans le cluster Minikube.
+
+Nous devons donc charger notre image :
+
+```bash
+minikube image load flask-otel-app:1.0
+```
+
+Vérifier :
+
+```bash
+minikube image ls | grep flask-otel-app
+```
+
+**Notion importante : imagePullPolicy**
+
+Dans notre manifeste Kubernetes, nous utilisons :
 
 ```yaml
-apiVersion: monitoring.coreos.com/v1
-kind: PrometheusRule
+imagePullPolicy: IfNotPresent
+```
+
+Cela signifie que Kubernetes utilise l'image locale si elle est déjà présente.
+
+C'est adapté à notre environnement Minikube puisque nous avons chargé l'image manuellement.
+
+---
+
+# PARTIE III — Déploiement de Jaeger dans Kubernetes
+
+## 8. Comprendre Kubernetes
+
+Kubernetes est un système d'orchestration de conteneurs.
+
+Il permet notamment de :
+
+- Déployer des applications.
+- Gérer les conteneurs.
+- Redémarrer les applications en cas de problème.
+- Exposer des services.
+- Gérer la communication entre les composants.
+
+Dans ce projet, nous utilisons Minikube pour disposer d'un cluster Kubernetes local.
+
+Vérifier son état :
+
+```bash
+minikube status
+```
+
+Vérifier le cluster :
+
+```bash
+kubectl get nodes
+```
+
+## 9. Déployer Jaeger All-in-One
+
+### 9.1. Qu'est-ce que Jaeger ?
+
+Jaeger est une plateforme de distributed tracing.
+
+Il permet de collecter, stocker et visualiser les traces produites par les applications instrumentées.
+
+Dans notre projet, Jaeger reçoit les traces envoyées par Flask via OTLP.
+
+### 9.2. Qu'est-ce que Jaeger All-in-One ?
+
+Le mode All-in-One regroupe plusieurs composants dans un seul conteneur :
+
+- Le collector : reçoit les traces.
+- Le stockage : conserve temporairement les traces en mémoire.
+- Le query service : permet de rechercher les traces.
+- L'interface Web : affiche les résultats.
+
+C'est une solution pratique pour apprendre et réaliser des tests locaux.
+
+Pour une architecture de production, il faudra étudier une architecture distribuée et un stockage persistant.
+
+### 9.3. Création du namespace
+
+Dans Kubernetes, un Namespace permet de séparer logiquement les ressources d'un cluster.
+
+Nous créons le namespace :
+
+```yaml
+apiVersion: v1
+kind: Namespace
 metadata:
-  name: alerte-crash
-  labels:
-    release: monitoring-kube-prometheus
-spec:
-  groups:
-    - name: crash-rules
-      rules:
-        - alert: CrashApp
-          expr: increase(kube_pod_container_status_restarts_total[5m]) > 2
-          for: 1m
-          labels:
-            severity: critical
-          annotations:
-            summary: "Problème dans l’app !"
-            description: "L’app a planté plus de 2 fois en 5 minutes."
+  name: observability
 ```
 
-**Applique la règle :**
-```bash
-kubectl apply -f alert.rules.yaml
-```
+Le namespace `observability` regroupe les composants liés à l'observabilité.
 
-**Explication :**
-- **Ce qu’on fait** : On crée une règle qui surveille les redémarrages de l’application.
-- **Rôle** : La règle dit à Prometheus : “Si l’app plante plus de 2 fois en 5 minutes, alerte !”
-- **But** : Détecter les problèmes rapidement.
-- **Pourquoi** : Pour ne pas laisser l’application cassée sans le savoir.
+### 9.4. Déploiement Jaeger
 
----
+Le fichier `k8s/jaeger-all-in-one.yaml` contient le Namespace, le Deployment et les Services de Jaeger.
 
-#### 2. **Crée un mot de passe Gmail**
-**Ce qu’on fait :** On génère un mot de passe spécial pour que Alertmanager puisse envoyer des emails via Gmail.
+Le Deployment utilise :
 
-**Rôle :** Ce mot de passe permet à Alertmanager d’utiliser ton compte Gmail en toute sécurité.
-
-**But :** Permettre l’envoi d’emails sans utiliser ton mot de passe principal.
-
-**Pourquoi :** C’est comme donner une clé spéciale à ton alarme pour qu’elle puisse t’appeler sans donner la clé de ta maison.
-
-- Va sur [https://myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords).
-- Crée un mot de passe pour “Alertmanager” (ex. : `abcd efgh ijkl mnop`).
-
-**Explication :**
-- **Ce qu’on fait** : On obtient un mot de passe sécurisé pour Gmail.
-- **Rôle** : Ce mot de passe est utilisé par Alertmanager pour envoyer des emails.
-- **But** : Garder ton compte Gmail sécurisé.
-- **Pourquoi** : Pour éviter de partager ton vrai mot de passe.
-
----
-
-#### 3. **Crée un Secret pour la configuration d’Alertmanager**
-**Ce qu’on fait :** On crée un fichier `alertmanager.yaml` avec les paramètres d’envoi d’emails, puis on l’ajoute à un **Secret** Kubernetes nommé `alertmanager-main` en utilisant une commande `kubectl`.
-
-**Rôle :** Le Secret stocke le fichier `alertmanager.yaml` de manière sécurisée, car il contient des informations sensibles comme les adresses email et le mot de passe.
-
-**But :** Fournir la configuration d’Alertmanager de façon sécurisée.
-
-**Pourquoi :** C’est comme mettre les instructions de ton alarme dans un coffre-fort que seul Alertmanager peut ouvrir, pour éviter que n’importe qui les lise.
-
-**Crée le fichier `alertmanager.yaml`** :
-```yaml
-global:
-  smtp_smarthost: 'smtp.gmail.com:587'
-  smtp_from: 'tonemail@gmail.com'
-  smtp_auth_username: 'tonemail@gmail.com'
-  smtp_auth_password: 'abcd efgh ijkl mnop'
-  smtp_require_tls: true
-route:
-  receiver: email-notifications
-receivers:
-  - name: email-notifications
-    email_configs:
-      - to: 'destinataire@gmail.com'
-        send_resolved: true
-```
-
-**Crée le Secret avec la commande :**
-```bash
-kubectl create secret generic alertmanager-main \
-  --from-file=alertmanager.yaml=alertmanager.yaml \
-  -n monitoring --dry-run=client -o yaml | kubectl apply -f -
-```
-
-**Explication de la commande :**
-- **Ce qu’on fait** : On crée un Secret nommé `alertmanager-main` qui contient le fichier `alertmanager.yaml`.
-- **Rôle** :
-  - `--from-file=alertmanager.yaml=alertmanager.yaml` : Ajoute le contenu du fichier `alertmanager.yaml` au Secret.
-  - `-n monitoring` : Place le Secret dans le namespace `monitoring`, où Alertmanager est déployé.
-  - `--dry-run=client` : Génère le fichier YAML sans l’appliquer immédiatement.
-  - `-o yaml | kubectl apply -f -` : Transforme la commande en YAML et l’applique.
-- **But** : Stocker la configuration d’Alertmanager de manière sécurisée.
-- **Pourquoi** : Les Secrets sont plus sûrs que les ConfigMaps pour les données sensibles comme les mots de passe ou les adresses email.
-
-**Note :** Pour que Alertmanager utilise ce Secret, il faut configurer le déploiement d’Alertmanager pour monter le Secret comme un volume ou une variable d’environnement. Par exemple, tu peux ajouter ceci dans la configuration d’Alertmanager (souvent dans un fichier Helm ou un manifest Kubernetes) :
 ```yaml
 apiVersion: apps/v1
-kind: StatefulSet
+kind: Deployment
 metadata:
-  name: alertmanager-monitoring-kube-prometheus-alertmanager
-  namespace: monitoring
+  name: jaeger
+  namespace: observability
+  labels:
+    app: jaeger
+
 spec:
+  replicas: 1
+
+  selector:
+    matchLabels:
+      app: jaeger
+
   template:
+    metadata:
+      labels:
+        app: jaeger
+
     spec:
       containers:
-        - name: alertmanager
-          volumeMounts:
-            - name: alertmanager-config
-              mountPath: "/etc/alertmanager"
-      volumes:
-        - name: alertmanager-config
-          secret:
-            secretName: alertmanager-main
+        - name: all-in-one
+          image: jaegertracing/all-in-one:1.57
+          imagePullPolicy: IfNotPresent
+
+          args:
+            - "--memory.max-traces=50000"
+
+          ports:
+            - containerPort: 16686
+            - containerPort: 4317
+            - containerPort: 4318
+            - containerPort: 14268
+            - containerPort: 14250
+            - containerPort: 9411
+
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 16686
+            initialDelaySeconds: 5
+            periodSeconds: 10
+
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 16686
+            initialDelaySeconds: 10
+            periodSeconds: 20
 ```
 
-Cette configuration dit à Alertmanager de lire le fichier `alertmanager.yaml` depuis le Secret `alertmanager-main`.
+**Pourquoi ne pas définir `command` ?**
 
----
+L'image Jaeger possède déjà son propre point d'entrée :
 
-#### 4. **Crée un Secret pour le mot de passe Gmail (optionnel)**
-**Ce qu’on fait :** Si tu veux séparer le mot de passe Gmail du fichier `alertmanager.yaml` pour plus de sécurité, tu peux créer un autre Secret pour le mot de passe.
-
-**Rôle :** Ce Secret stocke uniquement le mot de passe Gmail, et le fichier `alertmanager.yaml` peut être modifié pour utiliser une variable (comme `{{ .smtp_pass }}`).
-
-**But :** Séparer les données sensibles pour une meilleure sécurité.
-
-**Pourquoi :** C’est comme garder la clé du coffre-fort dans un endroit différent des instructions.
-
-**Commande pour créer le Secret du mot de passe (optionnel) :**
-```bash
-kubectl create secret generic alertmanager-gmail-secret \
-  --from-literal=smtp_pass='abcd efgh ijkl mnop' \
-  -n monitoring --dry-run=client -o yaml | kubectl apply -f -
+```text
+/go/bin/all-in-one-linux
 ```
 
-**Modifier `alertmanager.yaml` (si tu utilises cette option) :**
+Dans Kubernetes :
+
+- `command` remplace l'ENTRYPOINT de l'image.
+- `args` remplace ou fournit les arguments transmis à l'ENTRYPOINT.
+
+Nous conservons donc l'ENTRYPOINT fourni par l'image et ajoutons uniquement l'argument `--memory.max-traces=50000`.
+
+### 9.5. Création du Service Collector
+
+Un Service Kubernetes permet aux applications de communiquer avec un Pod à travers un nom DNS stable.
+
+Notre application Flask doit envoyer ses traces au collector.
+
+Voici le Service :
+
 ```yaml
-global:
-  smtp_smarthost: 'smtp.gmail.com:587'
-  smtp_from: 'tonemail@gmail.com'
-  smtp_auth_username: 'tonemail@gmail.com'
-  smtp_auth_password: '{{ .smtp_pass }}'
-  smtp_require_tls: true
-route:
-  receiver: email-notifications
-receivers:
-  - name: email-notifications
-    email_configs:
-      - to: 'destinataire@gmail.com'
-        send_resolved: true
+apiVersion: v1
+kind: Service
+metadata:
+  name: jaeger-collector
+  namespace: observability
+
+spec:
+  selector:
+    app: jaeger
+
+  ports:
+    - name: otlp-grpc
+      port: 4317
+      targetPort: 4317
+
+    - name: otlp-http
+      port: 4318
+      targetPort: 4318
+
+    - name: jaeger-grpc
+      port: 14250
+      targetPort: 14250
+
+    - name: jaeger-http
+      port: 14268
+      targetPort: 14268
+
+    - name: zipkin
+      port: 9411
+      targetPort: 9411
+
+  type: ClusterIP
 ```
 
-**Explication :**
-- **Ce qu’on fait** : On crée un Secret séparé pour le mot de passe Gmail.
-- **Rôle** : Le Secret `alertmanager-gmail-secret` stocke le mot de passe, et `alertmanager.yaml` utilise une variable pour le récupérer.
-- **But** : Améliorer la sécurité en séparant les données sensibles.
-- **Pourquoi** : Cela rend la configuration plus flexible et sécurisée.
+**Pourquoi ClusterIP ?**
 
-**Note :** Cette étape est facultative. Si le mot de passe est déjà dans `alertmanager.yaml` (comme dans le Secret `alertmanager-main`), tu n’as pas besoin de ce Secret supplémentaire. J’inclus cette option pour montrer une pratique courante dans les environnements professionnels.
+ClusterIP expose le Service uniquement à l'intérieur du cluster Kubernetes.
 
----
+Flask et Jaeger étant dans le même cluster, il n'est pas nécessaire d'exposer le collector directement sur Internet.
 
-#### 5. **Redémarre Alertmanager**
-**Ce qu’on fait :** On redémarre Alertmanager pour qu’il utilise la nouvelle configuration du Secret.
+### 9.6. Création du Service Query
 
-**Rôle :** Le redémarrage applique les changements du Secret `alertmanager-main` (et optionnellement `alertmanager-gmail-secret`).
+Le Service Query permet d'accéder à l'interface Jaeger :
 
-**But :** S’assurer que Alertmanager est prêt à envoyer des emails.
+```yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: jaeger-query
+  namespace: observability
 
-**Pourquoi :** C’est comme redémarrer ton téléphone après avoir installé une nouvelle application.
+spec:
+  selector:
+    app: jaeger
+
+  ports:
+    - name: http
+      port: 16686
+      targetPort: 16686
+
+  type: ClusterIP
+```
+
+### 9.7. Appliquer le manifeste
 
 ```bash
-kubectl rollout restart statefulset alertmanager-monitoring-kube-prometheus-alertmanager -n monitoring
+kubectl apply -f k8s/jaeger-all-in-one.yaml
 ```
 
-**Explication :**
-- **Ce qu’on fait** : On relance Alertmanager.
-- **Rôle** : La commande dit à Kubernetes de mettre à jour Alertmanager avec la nouvelle configuration.
-- **But** : Activer les nouvelles règles et configurations.
-- **Pourquoi** : Pour que tout fonctionne correctement.
+Vérifier le Pod :
+
+```bash
+kubectl get pods -n observability
+```
+
+Vérifier les Services :
+
+```bash
+kubectl get svc -n observability
+```
+
+Vérifier les endpoints :
+
+```bash
+kubectl get endpoints -n observability
+```
+
+Le Pod Jaeger doit être :
+
+```text
+1/1 Running
+```
 
 ---
 
-📌 **À retenir pour l’Étape 5 :**
-- **2 ou 3 fichiers/commandes** : Règle d’alerte (`alert.rules.yaml`), Secret pour la configuration (`alertmanager-main`), et optionnellement Secret pour le mot de passe (`alertmanager-gmail-secret`).
-- **1 règle** : Alerte si l’app plante **2 fois** en **5 minutes**.
-- **1 email** : Envoyé via Gmail quand l’alerte se déclenche.
-- **Pourquoi utiliser un Secret au lieu d’un ConfigMap ?** Les Secrets sont plus sûrs pour les données sensibles, comme les mots de passe ou les adresses email, car ils sont chiffrés dans Kubernetes.
+# PARTIE IV — Déploiement de Flask dans Kubernetes
+
+## 10. Comprendre un Pod Kubernetes
+
+Un Pod est la plus petite unité déployable dans Kubernetes.
+
+Il contient un ou plusieurs conteneurs qui partagent notamment le même réseau et certains espaces de stockage.
+
+Dans notre projet, le Pod Flask contient le conteneur de notre application.
+
+## 11. Comprendre un Deployment
+
+Un Deployment permet de déclarer l'état souhaité d'une application.
+
+Par exemple :
+
+```yaml
+replicas: 1
+```
+
+Cela indique à Kubernetes qu'il doit maintenir une réplique de notre application.
+
+Si le Pod est supprimé ou rencontre certains problèmes, le Deployment veille à ce qu'un nouveau Pod soit créé pour maintenir l'état souhaité.
+
+## 12. Création de `flask-deployment.yaml`
+
+Ce fichier contient deux ressources Kubernetes :
+
+1. Un Deployment pour Flask.
+2. Un Service pour exposer Flask.
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: flask-app
+  namespace: default
+  labels:
+    app: flask-app
+
+spec:
+  replicas: 1
+
+  selector:
+    matchLabels:
+      app: flask-app
+
+  template:
+    metadata:
+      labels:
+        app: flask-app
+
+    spec:
+      containers:
+        - name: flask-app
+          image: flask-otel-app:1.0
+          imagePullPolicy: IfNotPresent
+
+          ports:
+            - name: http
+              containerPort: 5000
+
+          env:
+            - name: OTEL_SERVICE_NAME
+              value: "flask-demo"
+
+            - name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
+              value: "http://jaeger-collector.observability.svc.cluster.local:4318/v1/traces"
+
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 5000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 5000
+            initialDelaySeconds: 10
+            periodSeconds: 20
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: flask-service
+  namespace: default
+
+spec:
+  selector:
+    app: flask-app
+
+  ports:
+    - name: http
+      port: 5000
+      targetPort: 5000
+
+  type: NodePort
+```
+
+### 12.1. Comprendre les variables OpenTelemetry
+
+```yaml
+- name: OTEL_SERVICE_NAME
+  value: "flask-demo"
+```
+
+Cette variable définit le nom du service qui sera associé aux traces.
+
+Dans Jaeger, nous retrouverons le service :
+
+```text
+flask-demo
+```
+
+La deuxième variable définit l'adresse du collector :
+
+```yaml
+- name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
+  value: "http://jaeger-collector.observability.svc.cluster.local:4318/v1/traces"
+```
+
+Décomposition du nom DNS :
+
+```text
+jaeger-collector
+       |
+       v
+Nom du Service Kubernetes
+
+observability
+       |
+       v
+Namespace
+
+svc.cluster.local
+       |
+       v
+Domaine DNS interne Kubernetes
+```
+
+Cette adresse permet à Flask de communiquer avec Jaeger sans connaître l'adresse IP du Pod.
+
+### 12.2. Comprendre les probes
+
+Kubernetes propose des mécanismes pour surveiller l'état des applications.
+
+**Readiness Probe**
+
+Elle permet de déterminer si le conteneur est prêt à recevoir du trafic.
+
+**Liveness Probe**
+
+Elle permet de déterminer si le conteneur fonctionne toujours correctement.
+
+Dans notre configuration, Kubernetes effectue une requête HTTP sur la route `/` du port `5000`.
+
+### 12.3. Comprendre NodePort
+
+NodePort est un type de Service Kubernetes qui expose une application sur un port du nœud.
+
+Nous l'utilisons pour accéder à Flask depuis notre machine.
+
+Les principaux types de Services Kubernetes sont :
+
+| Type | Utilisation |
+|---|---|
+| ClusterIP | Communication interne au cluster |
+| NodePort | Exposition sur un port du nœud |
+| LoadBalancer | Exposition à travers un répartiteur de charge externe |
+| ExternalName | Association d'un Service à un nom DNS externe |
+
+### 12.4. Déployer Flask
+
+```bash
+kubectl apply -f k8s/flask-deployment.yaml
+```
+
+Vérifier les Pods :
+
+```bash
+kubectl get pods
+```
+
+Vérifier le Service :
+
+```bash
+kubectl get svc flask-service
+```
+
+Consulter les logs :
+
+```bash
+kubectl logs deployment/flask-app
+```
 
 ---
 
-### Étape 6 : Tester l’alerte
+# PARTIE V — Génération des premières traces
 
-**Ce qu’on fait :** On fait planter l’application pour voir si l’alerte fonctionne.
+## 13. Tester l'application Flask
 
-**Rôle :** Tester si notre système d’alarme envoie bien un email.
+Pour obtenir l'URL d'accès à Flask :
 
-**But :** S’assurer que tout est bien configuré.
+```bash
+minikube service flask-service --url
+```
 
-**Pourquoi :** C’est comme tester une alarme de maison pour vérifier qu’elle sonne.
+La commande affiche une URL permettant d'accéder à l'application.
 
-1. **Accède à l’application** :
-   ```bash
-   kubectl port-forward svc/super-app 8080:80
-   ```
+Exemple :
 
-2. **Provoque un crash** :
-   ```bash
-   curl http://localhost:8080/crash
-   ```
+```text
+http://127.0.0.1:XXXXX
+```
 
-3. **Vérifie les redémarrages** :
-   ```bash
-   kubectl get pods
-   ```
+Ouvrir cette adresse dans le navigateur.
 
-**Explication :**
-- **Ce qu’on fait** : On fait exprès de casser l’app pour voir si l’alerte fonctionne.
-- **Rôle** : La commande `curl` simule un problème, et `kubectl` montre si l’app redémarre.
-- **But** : Confirmer que l’email arrive.
-- **Pourquoi** : Pour être sûr que notre alarme fonctionne.
+Résultat attendu :
 
-📌 **À retenir :**
-- **1 test** : Si l’app plante **2 fois** en **5 minutes**, tu reçois un email.
+```text
+Bienvenue dans ma super app !
+```
+
+Actualiser plusieurs fois la page afin de générer plusieurs requêtes.
+
+## 14. Comment les traces sont-elles envoyées ?
+
+Le fonctionnement est le suivant :
+
+1. L'utilisateur envoie une requête HTTP à Flask.
+2. Flask reçoit la requête.
+3. OpenTelemetry génère des spans grâce à l'instrumentation.
+4. Le span manuel `business.compute` est également créé.
+5. Le `BatchSpanProcessor` regroupe les spans avant leur export.
+6. `OTLPSpanExporter` transmet les données à Jaeger.
+7. Le collector Jaeger reçoit les traces.
+8. Jaeger les rend disponibles pour la consultation.
+
+### 14.1. Comprendre BatchSpanProcessor
+
+Dans notre application :
+
+```python
+provider.add_span_processor(
+    BatchSpanProcessor(otlp_exporter)
+)
+```
+
+Le BatchSpanProcessor ne transmet pas nécessairement chaque span immédiatement.
+
+Il regroupe les spans pour les exporter par lots.
+
+Cette méthode réduit le coût des communications réseau et améliore les performances par rapport à un export synchrone à chaque opération.
+
+### 14.2. Comprendre OTLP HTTP et OTLP gRPC
+
+OpenTelemetry propose notamment deux modes de communication :
+
+| Protocole | Port par défaut | Description |
+|---|---:|---|
+| OTLP HTTP | 4318 | Transmission via HTTP |
+| OTLP gRPC | 4317 | Transmission via gRPC |
+
+Notre application utilise :
+
+```text
+OTLP HTTP
+Port 4318
+```
+
+C'est pourquoi notre endpoint se termine par :
+
+```text
+/v1/traces
+```
 
 ---
 
-### Étape 7 : Voir les résultats avec Grafana
+# PARTIE VI — Visualisation dans Jaeger
 
-**Ce qu’on fait :** On utilise **Grafana** pour voir nos données sous forme de jolis graphiques.
+## 15. Accéder à l'interface Jaeger
 
-**Rôle :** Grafana transforme les nombres en images faciles à comprendre.
+Pour exposer l'interface Web, utiliser le port-forward :
 
-**But :** Visualiser ce qui se passe dans l’application.
+```bash
+kubectl port-forward -n observability svc/jaeger-query 16686:16686
+```
 
-**Pourquoi :** C’est comme avoir un tableau de bord dans une voiture pour voir ta vitesse et ton essence.
+Ouvrir le navigateur :
 
-1. Ouvre Grafana : `http://<IP_EC2>:3000` (identifiants : `admin/admin`).
-2. Ajoute Prometheus comme source : `http://prometheus-kube-prometheus-prometheus.monitoring:9090`.
-3. Crée un tableau de bord avec :
-   - `visites_total` (nombre de clics).
-   - `temps_requete` (temps de chargement).
-   - `kube_pod_container_status_restarts_total` (redémarrages).
+```text
+http://localhost:16686
+```
 
-**Explication :**
-- **Ce qu’on fait** : On configure Grafana pour montrer nos métriques.
-- **Rôle** : Grafana affiche des graphiques pour voir les données facilement.
-- **But** : Comprendre ce qui se passe sans lire des chiffres compliqués.
-- **Pourquoi** : Pour rendre la surveillance amusante et claire.
+L'interface Jaeger permet de rechercher et d'analyser les traces.
 
-📌 **À retenir :**
-- **3 métriques** : Clics, temps, redémarrages.
-- **1 tableau** : Pour tout voir en un coup d’œil.
+## 16. Rechercher notre service Flask
+
+Dans l'interface Jaeger :
+
+1. Ouvrir la page de recherche.
+2. Sélectionner le service `flask-demo`.
+3. Cliquer sur le bouton de recherche.
+4. Sélectionner une trace.
+5. Examiner les spans associés.
+
+Le résultat attendu est un service nommé :
+
+```text
+flask-demo
+```
+
+Une trace doit notamment contenir une opération correspondant à :
+
+```text
+business.compute
+```
+
+Les autres spans peuvent correspondre aux requêtes HTTP Flask instrumentées automatiquement.
+
+### 16.1. Comment lire une trace ?
+
+Une trace permet d'observer :
+
+- Le temps total de traitement.
+- Les opérations réalisées.
+- La durée de chaque span.
+- Les relations entre les spans.
+- Les erreurs éventuelles.
+- Les attributs associés aux opérations.
+
+Cela permet de comprendre où une application passe du temps et de diagnostiquer certains problèmes.
 
 ---
 
-## ✅ **Checklist pour tout vérifier**
+# PARTIE VII — Dépannage
 
-**Ce qu’on fait :** On passe en revue tout ce qu’on a fait pour s’assurer que rien n’a été oublié.
+## 17. Commandes Kubernetes utiles
 
-**Rôle :** Vérifier que chaque étape est complète.
+### Vérifier les Pods
 
-**But :** Avoir une application qui fonctionne et qui est surveillée.
+```bash
+kubectl get pods -A
+```
 
-**Pourquoi :** C’est comme vérifier qu’une maison est bien construite avant d’emménager.
+### Vérifier les Services
 
-| Étape                     | Détails                              |
-|---------------------------|--------------------------------------|
-| Créer l’app Flask         | `app.py` avec `/metrics`             |
-| Mettre dans Docker        | `Dockerfile` + `docker build`        |
-| Lancer sur Kubernetes      | `deployment.yaml` + `service.yaml`   |
-| Connecter Prometheus      | `ServiceMonitor` toutes les 15s      |
-| Configurer Alertmanager   | Alertes email pour 2 crashes/5min    |
-| Tester                    | `curl /crash` + vérifier email       |
-| Visualiser avec Grafana   | Graphiques pour 3 métriques          |
+```bash
+kubectl get svc -A
+```
 
-📌 **À retenir :**
-- **7 étapes** pour tout faire.
-- **1 résultat** : Une app surveillée avec alertes et graphiques.
+### Vérifier les Deployments
+
+```bash
+kubectl get deployments -A
+```
+
+### Consulter les logs Flask
+
+```bash
+kubectl logs deployment/flask-app
+```
+
+### Consulter les logs Jaeger
+
+```bash
+kubectl logs deployment/jaeger -n observability
+```
+
+### Décrire un Pod Flask
+
+```bash
+kubectl describe pod -l app=flask-app
+```
+
+### Décrire un Pod Jaeger
+
+```bash
+kubectl describe pod -n observability -l app=jaeger
+```
+
+### Vérifier les endpoints du collector
+
+```bash
+kubectl get endpoints jaeger-collector -n observability
+```
+
+## 18. Erreurs fréquentes
+
+### 18.1. ImagePullBackOff
+
+**Cause possible :**
+
+Kubernetes ne trouve pas l'image Docker demandée.
+
+**Vérification :**
+
+```bash
+minikube image ls | grep flask-otel-app
+```
+
+**Solution :**
+
+```bash
+minikube image load flask-otel-app:1.0
+```
+
+Vérifier aussi le nom et le tag de l'image dans le manifeste.
+
+### 18.2. CrashLoopBackOff
+
+**Cause possible :**
+
+L'application s'arrête après son démarrage.
+
+**Diagnostic :**
+
+```bash
+kubectl logs deployment/flask-app
+```
+
+Pour consulter les logs du conteneur précédent :
+
+```bash
+kubectl logs -p deployment/flask-app
+```
+
+Examiner également :
+
+```bash
+kubectl describe pod -l app=flask-app
+```
+
+### 18.3. Jaeger ne démarre pas
+
+Vérifier :
+
+```bash
+kubectl describe pod -n observability -l app=jaeger
+```
+
+Puis :
+
+```bash
+kubectl logs deployment/jaeger -n observability
+```
+
+Attention à la différence entre `command` et `args` dans Kubernetes.
+
+L'image Jaeger 1.57 possède déjà cet ENTRYPOINT :
+
+```text
+/go/bin/all-in-one-linux
+```
+
+Il ne faut pas le remplacer inutilement.
+
+### 18.4. Aucune trace dans Jaeger
+
+Vérifier l'adresse du collector dans Flask :
+
+```text
+http://jaeger-collector.observability.svc.cluster.local:4318/v1/traces
+```
+
+Vérifier que le Service existe :
+
+```bash
+kubectl get svc jaeger-collector -n observability
+```
+
+Vérifier ses endpoints :
+
+```bash
+kubectl get endpoints jaeger-collector -n observability
+```
+
+Vérifier les logs Flask :
+
+```bash
+kubectl logs deployment/flask-app
+```
+
+Vérifier les logs Jaeger :
+
+```bash
+kubectl logs deployment/jaeger -n observability
+```
+
+Il faut également s'assurer que l'application reçoit des requêtes et que les spans sont bien exportés.
+
+### 18.5. Erreur de connexion au collector
+
+Une erreur de connexion peut provenir :
+
+- D'un Service mal configuré.
+- D'un namespace incorrect.
+- D'un nom DNS incorrect.
+- D'un Pod Jaeger non opérationnel.
+- D'un port OTLP HTTP non disponible.
+
+La première vérification consiste à contrôler le Service et ses endpoints.
+
+---
+
+# PARTIE VIII — Nettoyage du projet
+
+## 19. Supprimer les ressources Kubernetes
+
+Pour supprimer le déploiement Flask :
+
+```bash
+kubectl delete -f k8s/flask-deployment.yaml
+```
+
+Pour supprimer Jaeger :
+
+```bash
+kubectl delete -f k8s/jaeger-all-in-one.yaml
+```
+
+Vérifier :
+
+```bash
+kubectl get pods -A
+```
+
+Si le namespace `observability` existe encore :
+
+```bash
+kubectl get namespace observability
+```
+
+La suppression du manifeste Jaeger supprime normalement aussi le Namespace défini dans ce fichier.
+
+## 20. Supprimer l'image Docker
+
+Si l'on souhaite également supprimer l'image locale :
+
+```bash
+docker rmi flask-otel-app:1.0
+```
+
+Pour supprimer l'image présente dans Minikube :
+
+```bash
+minikube image rm flask-otel-app:1.0
+```
+
+Ces opérations sont facultatives : elles ne sont pas nécessaires pour simplement arrêter le projet.
+
+---
+
+# PARTIE IX — Notions essentielles à retenir
+
+## 21. Différence entre métriques, logs et traces
+
+Ces trois types de données sont les piliers de l'observabilité.
+
+| Type | Description | Exemple |
+|---|---|---|
+| Metrics | Données numériques agrégées | Nombre de requêtes, durée moyenne |
+| Logs | Événements enregistrés | Erreur de connexion à la base |
+| Traces | Parcours d'une requête | Étapes d'une requête HTTP |
+
+### Métriques
+
+Dans notre application, Prometheus Client expose :
+
+```python
+VISITES = Counter(
+    'visites_total',
+    'Nombre total de visites'
+)
+```
+
+Un Counter représente une valeur qui augmente au fil du temps.
+
+```python
+UTILISATEURS = Gauge(
+    'utilisateurs_actifs',
+    'Nombre d’utilisateurs actifs'
+)
+```
+
+Un Gauge représente une valeur qui peut augmenter ou diminuer.
+
+```python
+TEMPS = Histogram(
+    'temps_requete',
+    'Temps des requêtes'
+)
+```
+
+Un Histogram permet d'observer la distribution des durées ou d'autres valeurs numériques.
+
+### Logs
+
+Les logs enregistrent des événements textuels produits par l'application.
+
+Dans Kubernetes, nous pouvons consulter les logs avec :
+
+```bash
+kubectl logs deployment/flask-app
+```
+
+### Traces
+
+Les traces permettent de suivre une requête pendant son traitement.
+
+Dans notre projet, elles sont produites par OpenTelemetry et visualisées avec Jaeger.
+
+## 22. Différence entre OpenTelemetry et Jaeger
+
+Il est important de ne pas confondre ces deux technologies.
+
+**OpenTelemetry :**
+
+- Instrumente les applications.
+- Produit des données de télémétrie.
+- Définit des API et des SDK.
+- Permet d'exporter les données vers différents systèmes.
+
+**Jaeger :**
+
+- Reçoit les traces.
+- Les stocke.
+- Permet de les rechercher.
+- Fournit une interface de visualisation.
+
+En résumé :
+
+```text
+OpenTelemetry = Instrumenter et exporter
+
+Jaeger = Recevoir, stocker et visualiser
+```
+
+## 23. Différence entre Docker et Kubernetes
+
+**Docker :**
+
+Permet de construire des images et d'exécuter des conteneurs.
+
+**Kubernetes :**
+
+Permet d'orchestrer les conteneurs sur un cluster.
+
+Dans notre projet :
+
+```text
+Docker
+  |
+  v
+Construction de l'image Flask
+  |
+  v
+Minikube
+  |
+  v
+Kubernetes
+  |
+  v
+Déploiement du Pod Flask
+```
+
+---
+
+# PARTIE X — Améliorations possibles
+
+## 24. Évolutions du projet
+
+Une fois la collecte et la visualisation des traces fonctionnelles, plusieurs améliorations sont envisageables :
+
+| Évolution | Objectif |
+|---|---|
+| Prometheus | Collecter les métriques |
+| Grafana | Créer des tableaux de bord |
+| OpenTelemetry Collector | Centraliser et traiter les données de télémétrie |
+| Loki | Centraliser les logs |
+| Tempo | Stocker et rechercher des traces |
+| Alertmanager | Gérer les alertes |
+| Helm | Simplifier le déploiement des composants |
+| Argo CD | Mettre en place le GitOps |
+| Persistent Storage | Conserver les données après redémarrage |
+
+### Architecture cible possible
+
+```text
+                 APPLICATION FLASK
+                       |
+          +------------+------------+
+          |            |            |
+          v            v            v
+       TRACES       METRICS        LOGS
+          |            |            |
+          v            v            v
+    OpenTelemetry   Prometheus    Loki
+     Collector                    |
+          |            |          |
+          v            |          |
+        Tempo          |          |
+          |            |          |
+          +------------+----------+
+                       |
+                       v
+                    Grafana
+                       |
+                       v
+                TABLEAUX DE BORD
+```
+
+Cette architecture est une évolution possible et non une partie déjà déployée du projet actuel.
+
+---
+
+# 25. Checklist de validation finale
+
+Voici les points à valider pour considérer le projet fonctionnel.
+
+- [ ] L'application Flask fonctionne localement.
+- [ ] Les dépendances Python sont installées.
+- [ ] L'image Docker `flask-otel-app:1.0` est construite.
+- [ ] L'image est disponible dans Minikube.
+- [ ] Le Pod Jaeger est `Running`.
+- [ ] Le Service `jaeger-collector` possède des endpoints.
+- [ ] Le Pod Flask est `Running`.
+- [ ] Le Service `flask-service` est créé.
+- [ ] L'application Flask est accessible depuis le navigateur.
+- [ ] Les requêtes génèrent des traces.
+- [ ] Le collector Jaeger reçoit les traces.
+- [ ] Le service `flask-demo` apparaît dans Jaeger.
+- [ ] Le span `business.compute` est visible dans une trace.
+
+---
+
+# Conclusion
+
+Ce projet permet de mettre en pratique plusieurs concepts fondamentaux du DevOps et de l'observabilité.
+
+Nous avons étudié le développement d'une application Flask, sa conteneurisation avec Docker, son déploiement dans Kubernetes à travers Minikube et l'intégration d'OpenTelemetry avec Jaeger.
+
+L'objectif final est de disposer d'une application dont les opérations peuvent être observées et analysées à travers des traces distribuées.
+
+Cette première architecture constitue une base pour évoluer vers une plateforme d'observabilité plus complète intégrant Prometheus, Grafana, Loki et OpenTelemetry Collector.
+
+**Projet : Flask Observability avec Docker, Kubernetes, OpenTelemetry et Jaeger.**
